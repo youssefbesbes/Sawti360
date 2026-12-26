@@ -18,6 +18,13 @@ const AUTH_MESSAGES: Record<string, string> = {
   over_request_rate_limit: "Trop de tentatives : réessayez dans une minute.",
   otp_expired: "Lien expiré : demandez-en un nouveau.",
   same_password: "Le nouveau mot de passe doit être différent de l’ancien.",
+  signup_disabled: "Les inscriptions sont fermées sur ce projet Supabase (Authentication → Sign In / Providers).",
+  email_provider_disabled: "La connexion par e-mail est désactivée sur ce projet Supabase (Authentication → Sign In / Providers).",
+  email_address_invalid: "Adresse e-mail refusée par le service de connexion.",
+  user_not_found: "Aucun compte avec cette adresse.",
+  session_not_found: "Session expirée : reconnectez-vous.",
+  refresh_token_not_found: "Session expirée : reconnectez-vous.",
+  flow_state_expired: "Lien expiré : demandez-en un nouveau.",
 };
 
 export function authMessage(err: { code?: string; message?: string } | null | undefined): string {
@@ -25,6 +32,8 @@ export function authMessage(err: { code?: string; message?: string } | null | un
   if (err.code && AUTH_MESSAGES[err.code]) return AUTH_MESSAGES[err.code];
   if (/invalid login credentials/i.test(err.message ?? "")) return AUTH_MESSAGES.invalid_credentials;
   if (/already registered/i.test(err.message ?? "")) return AUTH_MESSAGES.user_already_exists;
+  if (/failed to fetch|networkerror|load failed/i.test(err.message ?? "")) return "Le service de connexion est injoignable : vérifiez VITE_SUPABASE_URL et votre connexion.";
+  if (/invalid api key|no api key/i.test(err.message ?? "")) return "Clé Supabase refusée : vérifiez VITE_SUPABASE_PUBLISHABLE_KEY (clé publique du projet).";
   return `Le service de connexion a refusé la demande${err.message ? ` : ${err.message}` : "."}`;
 }
 
@@ -69,7 +78,8 @@ export async function demoLogin(set: Set, get: Get, key: string): Promise<void> 
   const { token_hash } = await api.post<{ token_hash: string; email: string }>("/demo/session", { account: key }, { anonymous: true });
   const sb = await supabase();
   await sb.auth.signOut({ scope: "local" }).catch(() => undefined);
-  const { error } = await sb.auth.verifyOtp({ token_hash, type: "magiclink" });
+  // The admin link's hashed_token is a one-time « email » OTP ("magiclink" is deprecated in supabase-js).
+  const { error } = await sb.auth.verifyOtp({ token_hash, type: "email" });
   if (error) throw new Error(authMessage(error));
   await hydrate(set, get);
 }
@@ -77,7 +87,12 @@ export async function demoLogin(set: Set, get: Get, key: string): Promise<void> 
 /** Returns "ok" when signed in, "confirm" when Supabase asks to confirm the address first. */
 export async function signUp(set: Set, get: Get, name: string, email: string, password: string): Promise<"ok" | "confirm"> {
   const sb = await supabase();
-  const { data, error } = await sb.auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: { name: name.trim(), org: "" } } });
+  const { data, error } = await sb.auth.signUp({
+    email: email.trim().toLowerCase(),
+    password,
+    // The confirmation e-mail brings the person back to this deployment (not to the Site URL default).
+    options: { data: { name: name.trim(), org: "" }, emailRedirectTo: `${location.origin}/tableau-de-bord` },
+  });
   if (error) throw new Error(authMessage(error));
   if (!data.session) return "confirm";
   await hydrate(set, get);
