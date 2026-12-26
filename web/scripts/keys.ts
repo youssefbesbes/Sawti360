@@ -8,7 +8,7 @@
  * Passports signed with an older key stay readable but show « autre clé » on /verifier.
  */
 import { randomBytes } from "node:crypto";
-import { publicKeyHex } from "../server/sign";
+import { publicKeyHex } from "./lib/platform";
 
 const seed = randomBytes(32).toString("hex");
 

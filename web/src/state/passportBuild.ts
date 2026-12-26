@@ -1,7 +1,7 @@
 /**
  * Assembly of a project's Passeport 360° (pure: no store, no browser API).
  * draftPassport() is shared: the simulated store signs it with the demo key (buildPassport),
- * the server with its own seed (server/sign.ts, A8).
+ * the server with its own seed (backend/sawti_api/sign.py, A8).
  */
 import { CHECK, TRANSLATE } from "../core/engines.js";
 import { voiceById } from "../core/catalog.js";

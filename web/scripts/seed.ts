@@ -9,7 +9,7 @@
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
 import { DEMO_ACCOUNTS } from "../src/mock/registry";
-import { parseDemoEmails } from "../server/env";
+import { parseDemoEmails } from "./lib/platform";
 import { seedDatabase } from "./lib/seed-db";
 
 function need(name: string, value: string | undefined): string {

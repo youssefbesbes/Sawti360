@@ -1,0 +1,11 @@
+# Sawti 360 API (FastAPI), served by Vercel from api/index.py and locally by uvicorn.
+fastapi>=0.115,<1
+starlette>=0.40
+pydantic>=2.9,<3
+asyncpg>=0.30
+httpx>=0.27
+PyJWT[crypto]>=2.9
+cryptography>=43
+anthropic>=0.75
+groq>=0.30
+google-genai>=1.30

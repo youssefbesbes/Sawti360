@@ -107,7 +107,7 @@ function unsigned(p: Passport360): Omit<Passport360, "signature"> {
 /** What the signature covers: every field but the signature itself. */
 export const passportPayload = (p: Passport360): string => canonicalJson(unsigned(p));
 
-/** Signed with the demo key (simulated mode); the server signs with its own seed (server/sign.ts). */
+/** Signed with the demo key (simulated mode); the server signs with its own seed (backend/sawti_api/sign.py). */
 export function signPassport(p: Passport360): Passport360 {
   return {
     ...p,

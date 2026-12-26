@@ -255,6 +255,7 @@ create table public.jobs (
   result      jsonb,
   error       text,
   providers   jsonb,                      -- modèles réellement utilisés (affichés « Réel » dans l'interface)
+  input       jsonb,                      -- exécutant et paramètres de la tâche (relancée par /api/internal/jobs/:id/run)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );

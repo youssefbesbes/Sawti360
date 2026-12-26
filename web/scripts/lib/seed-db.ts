@@ -13,8 +13,7 @@ import { PLANS } from "../../src/core/credits";
 import { DEMO_ACCOUNTS, PROFILES, profileOf } from "../../src/mock/registry";
 import { seed } from "../../src/state/seed";
 import { passportId } from "../../src/state/workflow";
-import { journalHead } from "../../server/audit";
-import { signLicenseServer, signPassportServer } from "../../server/sign";
+import { journalHead, signLicenseServer, signPassportServer } from "./platform";
 
 export interface DemoIds {
   nour: string;

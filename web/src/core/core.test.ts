@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { POST } from "../../server/routes/tts.js";
 import { appendEntry, verifyChain } from "./audit.js";
 import { SEED_LICENSES, SEED_SEGMENTS } from "./catalog.js";
 import { signLicense, verifyLicense } from "./crypto.js";
@@ -145,25 +144,4 @@ describe("jetons", () => {
   });
 });
 
-describe("fonction serveur api/tts", () => {
-  const call = (body: unknown) => POST(new Request("http://x/api/tts", { method: "POST", body: JSON.stringify(body) }));
-  const ok = { voice_id: "v_lina", text: "Je t’attends devant la maison.", use: "doublage_film", language: "fr", human_validated: true };
-  it("refuse sans validation humaine, même appelée directement", async () => {
-    const r = await call({ ...ok, human_validated: false });
-    expect(r.status).toBe(403);
-    expect((await r.json()).decision.reason_code).toBe("VALIDATION_HUMAINE_MANQUANTE");
-  });
-  it("refuse une voix révoquée côté navigateur", async () => {
-    const r = await call({ ...ok, revoked: ["VL-2026-0001"] });
-    expect((await r.json()).decision.reason_code).toBe("LICENCE_REVOQUEE");
-  });
-  it("refuse la haine côté serveur", async () => {
-    const r = await call({ ...ok, voice_id: "v_neutre", text: "Sale noir" });
-    expect((await r.json()).decision.reason_code).toBe("CONTENU_INTERDIT");
-  });
-  it("sans clé : autorisé mais synthèse non configurée", async () => {
-    const r = await call(ok);
-    expect(r.status).toBe(503);
-    expect((await r.json()).error).toBe("SYNTHESE_NON_CONFIGUREE");
-  });
-});
+// The server-side checks of /api/tts are tested in Python: web/backend/tests/test_tts.py.
