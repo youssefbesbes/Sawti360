@@ -2,7 +2,7 @@
 
 **P0** : indispensable à la démo de vendredi. **P1** : dès que le P0 de la piste est fini.
 **P2** : après le hackathon, ou s'il reste du temps. Les durées supposent une personne
-avec Claude Code. Cocher les cases dans les PR.
+par tâche. Cocher les cases dans les PR.
 
 **Fini veut dire**, pour chaque tâche :
 - `cd web && npm run typecheck && npm test` passe, avec des tests unitaires pour toute logique pure ajoutée ;
@@ -26,7 +26,12 @@ flowchart LR
   C1 --> C3[C3 export MP4] --> C4[C4 label IA et QR]
 ```
 
-## Piste A : socle (Amine, compte Claude 1)
+
+> **Note (26/12/2026)** : le back-end a été porté de Hono/TypeScript vers FastAPI/Python. Les chemins
+> `server/*.ts` ci-dessous sont historiques ; leurs équivalents vivent dans `web/backend/sawti_api/`
+> (même nom de module, extension `.py`, routes dans `routes/`). Voir ARCHITECTURE.md § 1-2.
+
+## Piste A : socle (Amine)
 
 ### A0. Mise en place (P0, 1 h, Amine + Koussay)
 Tout [SETUP.md](SETUP.md) § 1 à § 6.
@@ -124,7 +129,7 @@ Fichiers : `server/routes/owner.ts`, `src/state/remote/owner.ts`, `pages/Owner.t
 - [x] création du Passeport de voix, profil et tarif, règles signées à nouveau (Chromium, micro simulé ; voix de rendu : voix de synthèse de démonstration, clonage en P2)
 - [x] révocation : créateurs notifiés, génération suivante refusée (`LICENCE_REVOQUEE`) ; rétablissement (Nour prévenu en 12,6 s)
 
-## Piste B : IA (Youssef pour la parole, Koussay pour la langue, compte Claude 2)
+## Piste B : IA (Youssef pour la parole, Koussay pour la langue)
 
 ### B0. Test express sur nos extraits (P0, 1 h, Youssef + Koussay) · dépend de A0 (clés)
 Protocole d'IA.md § 8.0. Cinq à dix extraits enregistrés par l'équipe jeudi soir, avec leur
@@ -177,7 +182,7 @@ adaptation (IA.md § 1 bis). Candidats ouverts : FarukSTT (large-v3 tunisien, GP
 (faster-whisper sur CPU, via `sawti/asr.py`). Hébergement sur un Space Hugging Face, comparé
 dans Sawti-Bench ; licence de chaque modèle vérifiée avant usage.
 
-## Piste C : voix, génération, export (Ghayth, compte Claude 3)
+## Piste C : voix, génération, export (Ghayth)
 
 ### C1. Génération côté serveur (P0, 2 h) · dépend de A3, A6, A7
 Fichiers : `server/ai/elevenlabs.ts`, `server/routes/generation.ts`, `server/ledger.ts` (avec A7),
@@ -209,7 +214,7 @@ Fichiers : routes `synthesize` et `preview`, `store.ts` (`generate`, `tryVoice`)
 - [ ] la voix d'un membre de l'équipe, clonée depuis son propre échantillon, sert à la génération
 - [ ] la révocation supprime la voix chez ElevenLabs ; étiquette « voix clonée avec consentement »
 
-## Piste D : autorisations, e-mails, confiance, recette (Ahmed, compte Claude libre)
+## Piste D : autorisations, e-mails, confiance, recette (Ahmed)
 
 ### D1. E-mails (P0, 1 h) · dépend de A1
 Fichiers : `server/mail.ts` et ses gabarits (consentement, demande de licence, décision, rendu prêt),

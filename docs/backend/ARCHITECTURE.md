@@ -6,81 +6,68 @@ les limites des offres gratuites, la sécurité et les replis.
 
 ## 1. Composants
 
-| Composant | Rôle | Choix | Pourquoi |
-| --- | --- | --- | --- |
-| Interface | Écrans de la spéc. V2 | `web/` (refonte d'Ahmed), React 19 + Vite + zustand | Déjà faite, testée (49 tests) |
-| API | Règles métier, accès aux données, appels aux IA | **Une** fonction Vercel Node : `web/api/index.ts` → application **Hono** (`web/server/app.ts`) | Une seule fonction : pas de limite de nombre de fonctions sur Hobby, code partagé avec `src/core` |
-| Base de données | Projets, autorisations, licences, jetons, journal, passeports, tâches | **Supabase Postgres** ([schema.sql](schema.sql)) | Gratuit, Postgres réel, connexion directe pour les transactions |
-| Authentification | Comptes, sessions, mot de passe oublié | **Supabase Auth** (e-mail + mot de passe) | Écran 01 sans rien écrire côté serveur |
-| Fichiers | Audio extrait, images, dossiers familiaux, échantillons, répliques | **Supabase Storage**, buckets privés, URL signées | Contourne la limite de 4,5 Mo des requêtes Vercel |
-| Traitement vidéo | Extraire l'audio et des images ; fabriquer le MP4 doublé | **mediabunny** dans le navigateur (déjà installé, v1.66) | Aucun serveur vidéo à maintenir ; la vidéo ne transite pas par Vercel |
-| IA | Transcription, analyse, traduction, relecture, dossier, voix | Groq, Gemini, Claude (optionnel), ElevenLabs | Détail et sources : [IA.md](IA.md) |
-| E-mails | Liens sécurisés de consentement et de licence | **nodemailer** + SMTP Gmail (mot de passe d'application) | Gratuit, sans nom de domaine |
-| Tâches longues | Analyse, relecture, dossier, génération | Table `jobs` + `waitUntil` (`@vercel/functions`) + interrogation toutes les 1,5 s | Rien de plus à héberger ; 300 s max par tâche |
+| Composant         | Rôle                                                                  | Choix                                                                                                                                | Pourquoi                                                                           |
+| ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Interface         | Écrans de la spéc. V2                                                | `web/` (refonte d'Ahmed), React 19 + Vite + zustand                                                                                | Déjà faite, testée                                                              |
+| API               | Règles métier, accès aux données, appels aux IA                    | **FastAPI** (Python 3.12) : `web/backend/sawti_api/`, servie par **une** fonction Vercel Python `web/api/index.py`   | Une seule fonction ; pydantic valide chaque requête ; SDK officiels Python des IA |
+| Base de données  | Projets, autorisations, licences, jetons, journal, passeports, tâches | **Supabase Postgres** ([schema.sql](schema.sql)), via **asyncpg**                                                         | Gratuit, Postgres réel, connexion directe pour les transactions                   |
+| Authentification  | Comptes, sessions, mot de passe oublié                                | **Supabase Auth** (e-mail + mot de passe) ; le serveur vérifie le jeton par JWKS (PyJWT), sinon par `GET /auth/v1/user`     | Écran 01 sans rien écrire côté serveur                                         |
+| Fichiers          | Audio extrait, images, dossiers familiaux, échantillons, répliques   | **Supabase Storage**, buckets privés, URL signées (API REST, httpx)                                                          | Contourne la limite de 4,5 Mo des requêtes Vercel                                 |
+| Traitement vidéo | Extraire l'audio et des images ; fabriquer le MP4 doublé              | **mediabunny** dans le navigateur                                                                                              | Aucun serveur vidéo à maintenir ; la vidéo ne transite pas par Vercel           |
+| IA                | Transcription, analyse, traduction, relecture, dossier, voix           | Groq (`groq`), Gemini (`google-genai`), Claude (`anthropic`, optionnel), ElevenLabs (REST)                                     | Détail et sources : [IA.md](IA.md)                                                 |
+| E-mails           | Liens sécurisés de consentement et de licence                        | `smtplib` + SMTP Gmail (mot de passe d'application)                                                                                | Gratuit, sans nom de domaine                                                       |
+| Tâches longues   | Analyse, relecture, dossier, génération                              | Table `jobs` (colonne `input`) + seconde invocation signée `POST /api/internal/jobs/:id/run` + interrogation toutes les 1,5 s | Les fonctions Python de Vercel n'ont pas de `waitUntil` ; 300 s max par tâche   |
 
-Paquets à ajouter dans `web/package.json` (versions du 19 nov. 2026) :
-`hono@^4.13`, `@supabase/supabase-js@^2.119`, `postgres@^4.1`, `@vercel/functions@^3.11`,
-`@google/genai@^3.6`, `groq-sdk@^1.6`, `nodemailer@^10.6` (+ `@types/nodemailer`),
-et en développement `tsx` (script de données de démo). Déjà présents : `@anthropic-ai/sdk`,
-`@elevenlabs/elevenlabs-js`, `zod`, `mediabunny`, `@noble/*`.
+Dépendances Python : [`web/requirements.txt`](../../web/requirements.txt) (lu par Vercel) ;
+développement : `web/backend/requirements-dev.txt` (uvicorn, pytest).
 
-## 2. Arborescence cible
+**Compatibilité avec le navigateur.** Le navigateur vérifie ce que le serveur signe (licences,
+Passeport 360°, chaîne du journal). `sawti_api/core/` reprend donc `src/core` à l'octet près :
+JSON canonique (clés triées, nombres écrits comme `JSON.stringify`), SHA-256, Ed25519, dates
+`toISOString`. Un même germe donne la même signature en TypeScript et en Python (vérifié).
+
+## 2. Arborescence
 
 ```
 web/
 ├─ api/
-│  └─ index.ts              ← la seule fonction Vercel : export GET/POST/PATCH/DELETE = app.fetch
-├─ server/                  ← code serveur uniquement (jamais importé par src/)
-│  ├─ app.ts                ← application Hono, basePath("/api"), montage des routes
-│  ├─ env.ts                ← lecture et validation (zod) des variables d'environnement
-│  ├─ db.ts                 ← postgres.js : DATABASE_URL, { prepare: false, max: 1 }
-│  ├─ auth.ts               ← middleware : jeton Supabase → compte ; requireProjectOwner()
-│  ├─ storage.ts            ← URL signées d'envoi et de lecture (client Supabase service)
-│  ├─ audit.ts              ← appendAudit() sous pg_advisory_xact_lock, même hachage que src/core/audit.ts
-│  ├─ sign.ts               ← signature Ed25519 avec SAWTI_SIGNING_SEED ; publicKey()
-│  ├─ jobs.ts               ← createJob(), step(), finish(), fail() + waitUntil
-│  ├─ mail.ts               ← sendMail() Gmail SMTP ; gabarits français
-│  ├─ notify.ts             ← notify(accountId, space, tone, title, body, link)
-│  ├─ compose.ts            ← lignes SQL → objets du front (Project, LicenseRequest, Notice…)
-│  ├─ ledger.ts             ← solde, débit, crédit, part titulaire (src/core/credits.ts)
-│  ├─ routes/               ← health, demo, me, bootstrap, uploads, projects, characters,
-│  │                           analysis, review, consents, dossiers, voices, licences, payments,
+│  └─ index.py              ← la seule fonction Vercel : expose `app` (FastAPI) de web/backend
+├─ requirements.txt         ← dépendances Python lues par Vercel
+├─ backend/
+│  ├─ sawti_api/
+│  │  ├─ main.py            ← create_app() : réécriture __path, garde d'accès, limite publique, routes, erreurs JSON
+│  │  ├─ env.py             ← lecture des variables d'environnement (web/.env.local en local)
+│  │  ├─ errors.py          ← ApiError, réponses JSON, validation pydantic avec messages français
+│  │  ├─ db.py              ← asyncpg : DATABASE_URL, pool par boucle, codecs jsonb/uuid/timestamptz
+│  │  ├─ supabase.py        ← Auth (JWKS, admin) et Storage par API REST
+│  │  ├─ auth.py            ← garde : jeton Supabase → utilisateur ; routes publiques
+│  │  ├─ storage.py         ← règles d'envoi, URL signées
+│  │  ├─ audit_log.py       ← append_audit() sous pg_advisory_xact_lock, même hachage que src/core/audit.ts
+│  │  ├─ sign.py            ← signature Ed25519 avec SAWTI_SIGNING_SEED ; clé publique
+│  │  ├─ jobs.py            ← tâches : création, exécutants, lancement, avancement
+│  │  ├─ mail.py, notify.py, compose.py, ledger.py, projects.py, accounts.py, synthesis.py, audio.py
+│  │  ├─ core/              ← port Python de src/core (canonique, crypto, règles, filtre, catalogue…)
+│  │  ├─ ai/                ← groq, gemini, claude, elevenlabs, analysis, translate, review,
+│  │  │                        dossier, shorten, voicecheck, wer, prompts, schemas
+│  │  └─ routes/            ← health, demo, me, bootstrap, uploads, projects, characters,
+│  │                           analysis, review, consents, dossiers, licences, payments,
 │  │                           generation, passports, owner, journal, notifications, jobs, tts
-│  └─ ai/
-│     ├─ groq.ts            ← découpage par Whisper ; texte lu en français ; LLM texte de repli
-│     ├─ gemini.ts          ← analyse multimodale ; lecture du dossier ; transcription de repli
-│     ├─ claude.ts          ← relecture LLM 2 (si ANTHROPIC_API_KEY)
-│     ├─ elevenlabs.ts      ← synthèse (repris de api/tts.ts)
-│     ├─ review.ts          ← chaîne de repli LLM 2 + vérificateur de fidélité
-│     ├─ dossier.ts         ← contrôle de cohérence + règles déterministes
-│     ├─ voicecheck.ts      ← transcription de l'échantillon + WER (wer.ts, testé)
-│     ├─ prompts.ts         ← prompts système (IA.md § 4)
-│     └─ schemas.ts         ← schémas zod des sorties
+│  ├─ tests/                ← pytest (logique pure, /api/tts, garde d'accès)
+│  └─ requirements-dev.txt
 ├─ scripts/
-│  ├─ seed.ts               ← remplit Supabase avec les données d'exemple d'Ahmed
+│  ├─ seed.ts               ← remplit Supabase avec les données d'exemple (Node, lit src/state/seed)
 │  ├─ keys.ts               ← génère SAWTI_SIGNING_SEED et affiche la clé publique
-│  └─ try-asr.ts, try-analysis.ts ← essais des IA sur un fichier local, hors interface
-└─ src/
-   ├─ lib/supabase.ts       ← client navigateur (URL + clé publishable)
-   ├─ api/client.ts         ← fetch + jeton + erreurs ; api.get/post/patch/del
-   ├─ api/types.ts          ← types des réponses (miroir d'API.md)
-   ├─ api/upload.ts         ← demande un UploadTicket puis envoie le fichier par URL signée
-   ├─ api/useJob.ts         ← interrogation d'une tâche toutes les 1,5 s
-   ├─ media/extract.ts      ← audio Ogg/Opus 16 kHz mono + images JPEG pour l'analyse
-   ├─ media/export.ts       ← mixage + MP4 + label IA + QR
-   ├─ state/seed.ts         ← seed() sorti de store.ts, réutilisé par scripts/seed.ts
-   ├─ state/passportBuild.ts ← buildPassport() sorti de store.ts, pur, utilisé aussi par le serveur
-   ├─ state/remote/*.ts     ← versions « back-end » des actions du store, par domaine
-   └─ state/store.ts        ← une ligne d'aiguillage par action : backend ? remote.x : local
+│  ├─ dev-api.mjs           ← lance uvicorn (npm run dev:api) ou pytest (npm run test:api)
+│  └─ lib/platform.ts       ← signature et tête du journal pour le script de remplissage
+└─ src/                     ← interface React (inchangée : mêmes routes, mêmes JSON)
 ```
 
-`web/vercel.json` devient :
+`web/vercel.json` :
 
 ```json
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "functions": { "api/index.ts": { "maxDuration": 300 } },
+  "functions": { "api/index.py": { "maxDuration": 300 } },
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api?__path=:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
@@ -88,11 +75,15 @@ web/
 }
 ```
 
-Vercel transmet normalement l'URL d'origine à la fonction ; par sécurité, la réécriture passe
-aussi le chemin dans `__path`, et `server/vercel.ts` reconstruit `/api/<chemin>` avant le
-routage Hono (testé dans `server/app.test.ts`). À vérifier sur l'aperçu avec `/api/health` et
-une route à paramètre. En local, le plugin Vite `localApi()` de `vite.config.ts` passe toute
-requête `/api/*` au même point d'entrée `api/index.ts` (au lieu du seul `/api/tts`).
+La réécriture passe le chemin dans `__path` ; `main.py` reconstruit `/api/<chemin>` avant le
+routage. En local, Vite redirige `/api/*` vers uvicorn (`http://127.0.0.1:8000`).
+
+**Tâches sur Vercel.** La route enregistre la tâche (`jobs.input` = exécutant + paramètres),
+répond `202 { jobId }`, et appelle sa propre adresse `POST /api/internal/jobs/:id/run`
+(signée HMAC, en-tête `x-vercel-protection-bypass` si `VERCEL_AUTOMATION_BYPASS_SECRET` est défini)
+sans attendre la réponse. Cette seconde invocation exécute la tâche (300 s au plus). Le passage
+« queued → running » est atomique : une tâche ne s'exécute jamais deux fois. En local, la
+tâche tourne dans le même processus (asyncio).
 
 ## 3. Données
 
@@ -105,15 +96,15 @@ Le schéma est dans [schema.sql](schema.sql). Trois idées :
 2. **Ce qui se partage ou s'ouvre sans compte a sa table.** `consents`, `dossiers`,
    `license_requests`, `voice_profiles`, `voice_licenses`, `passports`. Les jetons des liens
    publics y sont stockés **hachés** (SHA-256).
-3. **Composition à la lecture** (`server/compose.ts`) : `characters[key].living` vient de
+3. **Composition à la lecture** (`backend/sawti_api/compose.py`) : `characters[key].living` vient de
    la dernière ligne non remplacée de `consents`, `characters[key].dossier` de celle de
    `dossiers` (sans `file_path`). Le jeton brut n'est jamais renvoyé, sauf une fois, à l'envoi.
 
 Le journal d'audit est **une seule chaîne** pour toute la plateforme, comme aujourd'hui.
-`server/audit.ts` reproduit exactement `appendEntry()` de `src/core/audit.ts` :
+`backend/sawti_api/audit_log.py` reproduit exactement `appendEntry()` de `src/core/audit.ts` :
 
 ```ts
-// web/server/audit.ts (esquisse)
+// web/backend/sawti_api/audit_log.py (esquisse)
 import { canonicalJson, nowIso, sha256Hex } from "../src/core/canonical.js";
 import { entryHash, GENESIS } from "../src/core/audit.js";
 import { sql } from "./db.js";
@@ -177,15 +168,15 @@ Les routes citées sont détaillées dans [API.md](API.md).
    - des **images** : une toutes les max(2 s, durée / 60), 384 px, JPEG qualité 0,7
      (réutiliser `captureFrames` de `media/local.ts`).
 4. Envoi de l'audio et des images par URL signée (`POST /api/uploads`, 4 envois en parallèle).
-5. `POST /api/projects/:id/analysis` renvoie `{ jobId }` (202) et continue dans `waitUntil` :
+5. `POST /api/projects/:id/analysis` renvoie `{ jobId }` (202) ; le travail continue dans une seconde invocation signée (`POST /api/internal/jobs/:id/run`) :
 
-| Étape (`ANALYSIS_STEPS` d'Ahmed) | Travail réel | Fournisseur |
-| --- | --- | --- |
-| 0 `audio` | vérifie les fichiers ; si la même empreinte audio a déjà été analysée pour ce compte, reprend le résultat | — |
-| 1 `speakers` | découpage des prises de parole (bornes horodatées) ; les mots de Whisper ne servent que d'indice | Groq Whisper large-v3 |
-| 2 `names` | transcription derja écrite en écoutant l'audio, intervenants, personnages proposés | Gemini (audio + images + bornes) |
-| 3 `assoc` | chaque segment reçoit son intervenant ; traduction LLM 1 et note de contexte ; `fits` calculé (14 caractères/s) | Gemini (même appel) |
-| 4 `checks` | relecture LLM 2 + vérificateur de fidélité ; aucune identification automatique d'une personne (« la détection ne prouve pas l'identité ») | Claude ou Groq |
+| Étape (`ANALYSIS_STEPS` d'Ahmed) | Travail réel                                                                                                                                    | Fournisseur                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| 0 `audio`                         | vérifie les fichiers ; si la même empreinte audio a déjà été analysée pour ce compte, reprend le résultat                                | —                               |
+| 1 `speakers`                      | découpage des prises de parole (bornes horodatées) ; les mots de Whisper ne servent que d'indice                                               | Groq Whisper large-v3            |
+| 2 `names`                         | transcription derja écrite en écoutant l'audio, intervenants, personnages proposés                                                            | Gemini (audio + images + bornes) |
+| 3 `assoc`                         | chaque segment reçoit son intervenant ; traduction LLM 1 et note de contexte ; `fits` calculé (14 caractères/s)                             | Gemini (même appel)             |
+| 4 `checks`                        | relecture LLM 2 + vérificateur de fidélité ; aucune identification automatique d'une personne (« la détection ne prouve pas l'identité ») | Claude ou Groq                   |
 
 6. Le navigateur interroge `GET /api/jobs/:id` ; à la fin, `GET /api/projects/:id` met le store à jour.
    Les étiquettes passent à « Réel » avec les modèles listés dans `job.providers`.
@@ -305,7 +296,7 @@ font au téléchargement (§ 4.10) ; le Passeport 360° est signé à la fin de 
   licence · validé par … ») pendant les 4 premières secondes et le QR du passeport pendant
   les 5 dernières, selon `transparencyPolicy(format)` : film et podcast oui ; Reel/Short
   « règle à confirmer », rien n'est ajouté. La vidéo est alors réencodée (plus lent).
-- **Passeport 360°** : signé par le serveur (`server/sign.ts`), rangé dans `passports`,
+- **Passeport 360°** : signé par le serveur (`backend/sawti_api/sign.py`), rangé dans `passports`,
   identifiant `S360-XXXX-XXXX` (`passportId`). Le QR pointe vers `APP_URL/verifier?id=S360-…` :
   la page publique récupère le passeport (`GET /api/public/passports/:id`) et vérifie la
   signature **dans le navigateur** avec la clé publique (`VITE_SAWTI_PUBLIC_KEY`). Le lien
@@ -334,7 +325,7 @@ Journal lu depuis la base (`GET /api/journal`) et vérifié par `verifyChain()` 
 
 ### 4.13 Notifications (spéc. § 8)
 
-Créées par les routes (`server/notify.ts`) au moment de l'événement, pour le bon compte et le
+Créées par les routes (`backend/sawti_api/notify.py`) au moment de l'événement, pour le bon compte et le
 bon espace (créateur ou propriétaire). Le navigateur interroge `GET /api/notifications` toutes
 les 15 s ; une nouvelle notification déclenche un rafraîchissement du projet ou des demandes concernés.
 
@@ -343,9 +334,9 @@ les 15 s ; une nouvelle notification déclenche un rafraîchissement du projet o
 ```
 navigateur                     API (Vercel)                         base
 POST …/analysis  ───────────▶  createJob() ───────────────────────▶ jobs: queued
-◀── 202 { jobId }              waitUntil(run())  ─ step(1..4) ────▶ jobs: running, step
+◀── 202 { jobId }              start_job() → /internal/…/run ─▶ jobs: running, step
 GET /api/jobs/:id (1,5 s) ───▶ lecture ◀──────────────────────────  jobs + projects.pipeline
-...                            finish(result) ────────────────────▶ jobs: done
+...                            run_job() : finish(result) ─────────▶ jobs: done
 ```
 
 `maxDuration` = 300 s. Budget visé : analyse d'un extrait de 2 min en moins de 2 min
@@ -358,15 +349,15 @@ par la lecture suivante (`updated_at` de plus de 300 s) et peut être relancée.
 Chiffres relevés le 19 novembre 2026 ; ceux marqués « tiers » viennent de sites tiers et sont
 à confirmer dans chaque console au moment de créer les clés.
 
-| Service | Limite | Conséquence | Parade |
-| --- | --- | --- | --- |
-| Vercel Hobby | 300 s par appel (Fluid Compute), 4,5 Mo par requête, usage non commercial | Pas de vidéo dans les requêtes | Envoi direct vers Supabase par URL signée ; une seule fonction |
-| Supabase Free | 500 Mo de base, 1 Go de fichiers, 50 Mo par fichier, pause après 7 jours sans activité | Vidéos d'origine ≤ 50 Mo | On n'envoie que l'audio (~0,2 Mo/min) et des images ; ouvrir le projet la veille |
-| Groq Free | ~20 requêtes/min, ~2 000/jour, ~8 h d'audio/jour pour Whisper (tiers) | Large | — |
-| Gemini Free | ~5 requêtes/min et ~20/jour sur Flash, davantage sur Flash-Lite (relevés d'oct. 2026, tiers) ; contenus utilisables par Google | ~10 analyses par jour | Flash-Lite en développement, cache par empreinte audio, projets de démo pré-calculés, facturation si blocage |
-| ElevenLabs Free | 10 000 crédits/mois, pas de clonage, usage non commercial | 6 à 8 générations complètes d'un extrait de 2 min | `SAWTI_TTS_MOCK=1` en développement ; plan Starter si besoin |
-| Gmail SMTP | ~500 destinataires/jour | Large | Lien copiable et WhatsApp en repli |
-| API Anthropic | Pas d'offre gratuite, prépayé | Optionnelle | Groq en repli pour le LLM 2 |
+| Service         | Limite                                                                                                                           | Conséquence                                          | Parade                                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Vercel Hobby    | 300 s par appel (Fluid Compute), 4,5 Mo par requête, usage non commercial                                                       | Pas de vidéo dans les requêtes                      | Envoi direct vers Supabase par URL signée ; une seule fonction                                                  |
+| Supabase Free   | 500 Mo de base, 1 Go de fichiers, 50 Mo par fichier, pause après 7 jours sans activité                                         | Vidéos d'origine ≤ 50 Mo                            | On n'envoie que l'audio (~0,2 Mo/min) et des images ; ouvrir le projet la veille                                 |
+| Groq Free       | ~20 requêtes/min, ~2 000/jour, ~8 h d'audio/jour pour Whisper (tiers)                                                           | Large                                                 | —                                                                                                               |
+| Gemini Free     | ~5 requêtes/min et ~20/jour sur Flash, davantage sur Flash-Lite (relevés d'oct. 2026, tiers) ; contenus utilisables par Google | ~10 analyses par jour                                 | Flash-Lite en développement, cache par empreinte audio, projets de démo pré-calculés, facturation si blocage |
+| ElevenLabs Free | 10 000 crédits/mois, pas de clonage, usage non commercial                                                                       | 6 à 8 générations complètes d'un extrait de 2 min | `SAWTI_TTS_MOCK=1` en développement ; plan Starter si besoin                                                  |
+| Gmail SMTP      | ~500 destinataires/jour                                                                                                          | Large                                                 | Lien copiable et WhatsApp en repli                                                                               |
+| API Anthropic   | Pas d'offre gratuite, prépayé                                                                                                  | Optionnelle                                           | Groq en repli pour le LLM 2                                                                                      |
 
 ## 7. Sécurité du prototype
 
@@ -381,7 +372,7 @@ Chiffres relevés le 19 novembre 2026 ; ceux marqués « tiers » viennent de si
   (mémoire de l'instance, au mieux).
 - **Fichiers** : buckets privés ; URL signées d'envoi (2 h) et de lecture (10 min) délivrées
   après contrôle du type, de la taille et du propriétaire ; chemins préfixés par le compte.
-- **Validation** : zod sur chaque corps de requête ; textes de synthèse limités à 400 caractères.
+- **Validation** : modèles pydantic stricts sur chaque corps de requête (messages en français) ; textes de synthèse limités à 400 caractères.
 - **Signatures** : la graine Ed25519 vit dans `SAWTI_SIGNING_SEED` ; seules les licences et
   les passeports signés par le serveur sont valides. La clé de démo actuelle, dérivée d'une
   graine publique, ne sert plus qu'au mode simulé.

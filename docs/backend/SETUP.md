@@ -34,6 +34,8 @@ composer `DATABASE_URL`.
    mot de passe de base fort, rangé dans le gestionnaire de l'équipe.
 2. **SQL Editor** → coller [schema.sql](schema.sql) → **Run**. Vérifier dans **Table Editor**
    les 14 tables et dans **Storage** les buckets privés `media`, `dossiers` et `samples`.
+   Base déjà créée avant le passage à FastAPI : exécuter aussi
+   [migrations/2026-12-26_jobs_input.sql](migrations/2026-12-26_jobs_input.sql) (colonne `jobs.input`).
 3. **Authentication → Sign In / Providers → Email** : activé ; **Confirm email : désactivé**
    (prototype, pas de confirmation à l'inscription).
 4. **Authentication → URL Configuration** :
@@ -43,13 +45,16 @@ composer `DATABASE_URL`.
    (`smtp.gmail.com`, port 465, adresse, mot de passe d'application, expéditeur « Sawti 360 »).
    Sans cela, « mot de passe oublié » n'écrit qu'aux membres de l'organisation Supabase.
 6. **Project Settings → API Keys** : copier la clé **publishable** (ex-« anon ») et la clé
-   **secrète** (ex-« service_role »). La clé secrète ne va que côté serveur.
+   **secrète** (ex-« service_role »). La clé secrète ne va que côté serveur, dans
+   `SUPABASE_SECRET_KEY` : l'API s'en sert pour créer les comptes de démonstration et leur
+   délivrer un lien de connexion. Clé absente, erronée ou d'un autre projet : l'API le dit
+   (503 `NON_CONFIGURE`) au lieu de « Le service de connexion n'a pas répondu ».
 7. **Connect → Connection string → Session pooler** (port **5432**) : c'est `DATABASE_URL`
-   (y remplacer `[YOUR-PASSWORD]`). Le serveur s'y connecte avec `{ prepare: false, max: 1 }`.
+   (y remplacer `[YOUR-PASSWORD]`). Le serveur (asyncpg) s'y connecte sans cache de requêtes préparées, 3 connexions au plus par instance (`DB_POOL_MAX`).
    **Pas le « Transaction pooler » (port 6543)** : constaté le 20 novembre, la page reste
    bloquée après la connexion, car le serveur envoie plusieurs requêtes à la fois sur sa connexion
    (`GET /api/bootstrap`) et ce mode du pooler ne les traite pas comme Postgres. Le mode session
-   se comporte comme une connexion directe, celle de tous les tests ; avec `max: 1` et 20 s
+   se comporte comme une connexion directe, celle de tous les tests ; avec un petit pool et 20 s
    d'inactivité par instance, sa limite (15 clients sur le plan gratuit) suffit au prototype.
    Même adresse et même mot de passe : seul le port change.
 
@@ -62,10 +67,10 @@ Graine Ed25519 secrète (serveur) et clé publique (navigateur). Le script `web/
 (tâche A8) les produit :
 
 ```bash
-cd web && npx tsx scripts/keys.ts
+cd web && npm run keys
 ```
 
-(ou `npm run keys`). Il affiche `SAWTI_SIGNING_SEED=<64 caractères hex>` et
+Il affiche `SAWTI_SIGNING_SEED=<64 caractères hex>` et
 `VITE_SAWTI_PUBLIC_KEY=<64 caractères hex>`, sans rien écrire : copier la graine dans les variables
 serveur de Vercel et dans `web/.env.local`, la clé publique aux deux endroits aussi. Puis
 `npm run seed` : les licences et le passeport d'exemple sont signés à nouveau avec la nouvelle clé.
@@ -128,49 +133,59 @@ Dans **Settings** :
   (posée le 19 novembre pour que le site marche sans clé).
 - **Functions → Function Region** : la même région que Supabase (`cdg1` Paris ou `fra1` Francfort).
 - **Deployment Protection** : laisser l'adresse de production publique (le jury l'ouvre sans compte).
+  Si les aperçus sont protégés, activer **Protection Bypass for Automation** et copier le secret dans
+  `VERCEL_AUTOMATION_BYPASS_SECRET` : l'API relance ses tâches longues en s'appelant elle-même.
+- **Runtime** : rien à choisir. `api/index.py` est une fonction Python (version fixée par
+  `web/.python-version`, dépendances de `web/requirements.txt`), le front reste un build Vite.
+
+### Connexion de démonstration : liste de contrôle
+
+`POST /api/demo/session` ouvre les comptes de `DEMO_EMAILS`. Il faut, sur Vercel :
+`DEMO_EMAILS`, `SUPABASE_URL` et `SUPABASE_SECRET_KEY` du **même** projet que
+`VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY`, et l'adresse du site dans les Redirect URLs
+(§ 2, point 4). Un compte de démo absent d'Auth est créé automatiquement (e-mail confirmé,
+mot de passe `DEMO_PASSWORD`) ; `npm run seed` reste nécessaire pour ses données.
+
+| Réponse de l'API | Cause |
+| --- | --- |
+| 404 « Ce compte de démonstration n’est pas configuré (DEMO_EMAILS) » | `DEMO_EMAILS` vide ou profil absent |
+| 503 `NON_CONFIGURE` « Supabase a refusé la clé du serveur… » | `SUPABASE_SECRET_KEY` absente, erronée ou d'un autre projet que `SUPABASE_URL` |
+| 502 `AUTH_INDISPONIBLE` « Le service de connexion n'a pas répondu » | Supabase injoignable (réseau, `SUPABASE_URL` erronée) |
+| 502 `AUTH_INDISPONIBLE` « …a refusé la demande (détail) » | autre refus d'Auth, détail de Supabase repris tel quel |
 
 ## 7. Lancer en local
+
+Prérequis : Node 20+ et Python 3.12+.
 
 ```bash
 cd web
 cp .env.example .env.local      # puis remplir les valeurs
 npm install
-npm run dev                     # http://localhost:5173 ; l'API tourne dans Vite (plugin localApi)
+python -m venv backend/.venv
+backend/.venv/Scripts/pip install -r backend/requirements-dev.txt   # macOS/Linux : backend/.venv/bin/pip
+```
+
+Deux terminaux :
+
+```bash
+npm run dev:api                 # FastAPI (uvicorn --reload) sur http://127.0.0.1:8000, docs sur /api/docs
+npm run dev                     # Vite sur http://localhost:5173 ; /api est relayé vers l'API
 ```
 
 Remarques :
-- `vite.config.ts` doit charger toutes les variables pour le code serveur local :
-  `Object.assign(process.env, loadEnv(mode, process.cwd(), ""))` (tâche A1).
-- Données de démonstration (une fois, puis après chaque remise à zéro) :
-  `npm run seed` (= `tsx --env-file=.env.local scripts/seed.ts`).
+- L'API lit `web/.env` puis `web/.env.local` (hors Vercel). Autre adresse d'API : `SAWTI_API_URL`.
+- `npm run dev:api:demo` : API avec audio de test silencieux (`SAWTI_TTS_MOCK=1`).
+- Données de démonstration (une fois, puis après chaque remise à zéro) : `npm run seed`.
 - Sans back-end : `VITE_BACKEND=0 npm run dev:demo`, comme aujourd'hui.
-- Tests sur une vraie base Postgres (le schéma est appliqué tel quel dans une base temporaire par
-  fichier de test, avec des substituts d'`auth.users` et `storage.buckets`) :
-  `TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npm test`.
-  Sans cette variable, ces tests sont sautés et les autres tournent.
-
-### 7 bis. Essayer le mode back-end sans Supabase (développement uniquement)
-
-Pour travailler avant d'avoir les clés, ou sans réseau : une base Postgres locale et un faux
-Supabase (Auth et URL signées de Storage) qui ne sert qu'en local, jamais déployé.
-
-```bash
-cd web
-ADMIN_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/dev/dev-db.ts sawti_dev
-DEV_DATABASE_URL=postgres://postgres:postgres@localhost:5432/sawti_dev npx tsx scripts/dev/fake-supabase.ts
-```
-
-Puis, dans un autre terminal, avec ces valeurs factices (aucun secret) :
-
-```bash
-export DATABASE_URL=postgres://postgres:postgres@localhost:5432/sawti_dev
-export SUPABASE_URL=http://localhost:54321 SUPABASE_SECRET_KEY=factice
-export VITE_BACKEND=1 VITE_SUPABASE_URL=http://localhost:54321 VITE_SUPABASE_PUBLISHABLE_KEY=factice
-export DEMO_EMAILS=nour=equipe+nour@exemple.tn,lina=equipe+lina@exemple.tn DEMO_PASSWORD=demo-sawti-2026
-npx tsx scripts/seed.ts && npm run dev
-```
-
-Le faux Supabase écrit dans sa console le lien de « mot de passe oublié ».
+- Tests : `npm test` (cœur partagé et interface, Vitest) et `npm run test:api` (API, pytest).
+- Tests de l'API sur une vraie base Postgres (jamais Supabase) : chaque fichier de test crée sa base
+  temporaire, y applique `schema.sql` avec des substituts d'`auth.users` et `storage.buckets`, la remplit
+  avec le vrai code de `npm run seed`, puis la supprime. Il faut un serveur où l'utilisateur peut créer
+  des bases :
+  `TEST_DATABASE_URL=postgres://postgres:<mot de passe>@localhost:5432/postgres npm run test:api`.
+  Sans cette variable, ces tests sont sautés et les autres tournent. Une base jetable sans mot de passe,
+  sans toucher au serveur installé : `initdb -D <dossier> -U postgres -A trust` puis
+  `pg_ctl -D <dossier> -o "-p 54329" start` et `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres`.
 
 ## 8. Vérifier que tout est branché
 

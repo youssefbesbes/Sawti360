@@ -25,7 +25,6 @@
 | Budget | **Gratuit d'abord.** On ne paie que si un quota bloque la démo (voir § 5). |
 | Confidentialité | Pas de contrainte pour le prototype : l'offre gratuite de Gemini est acceptée. On n'utilise que des vidéos et des voix de l'équipe (consentement écrit), jamais l'entretien de M. Dahmouni sans son accord écrit. |
 | Paiements | **Le parcours de paiement reste.** « Payer » confirme immédiatement, sans argent réel : la licence devient utilisable et les jetons sont crédités. |
-| Comptes Claude Pro | Ils servent à **écrire** le back-end avec Claude Code (un compte par piste). Ils ne servent pas de moteur d'IA au site : voir § 6. |
 
 ## 2. Architecture en une page
 
@@ -36,7 +35,7 @@ Navigateur (React 19 + Vite, interface d'Ahmed)
  └─ fetch /api/* ....... toutes les données et toutes les IA
         │
         ▼
-Vercel : UNE fonction Node (Hono), web/api/index.ts, 300 s max
+Vercel : UNE fonction Python (FastAPI), web/api/index.py → web/backend/sawti_api, 300 s max
  ├─ Supabase Postgres .. projets, autorisations, licences, jetons, journal, passeports
  ├─ Supabase Storage ... audio, images, dossiers familiaux, échantillons de voix, répliques
  ├─ Groq ............... Whisper : découpe les prises de parole ; contrôle du texte lu (gratuit)
@@ -81,16 +80,16 @@ aucune vidéo ne transite par Vercel, dont les requêtes sont limitées à 4,5 M
 Quatre pistes qui touchent des fichiers différents, pour travailler en parallèle sans
 conflit. Détail et critères d'acceptation : [TACHES.md](TACHES.md).
 
-| Piste | Contenu | Responsable (rôles du README) | Compte Claude Code |
-| --- | --- | --- | --- |
-| **A. Socle** | API Hono, base, connexion, données partagées, journal, fichiers, tâches, licences, paiements, passeports | Amine (back-end et sécurité) | Compte 1, toute la nuit |
-| **B. IA** | Extraction audio et images, transcription, analyse Gemini, LLM 2, contrôle de l'échantillon, Sawti-Bench | Youssef (parole), Koussay (langue) | Compte 2 |
-| **C. Voix et export** | Génération, ajustement du débit, aperçus, MP4, label IA et QR, clonage (P2) | Ghayth (audio, front) | Compte 3 |
-| **D. Autorisations, e-mails, confiance, QA** | E-mails, consentement, dossier familial, centre de confiance, recette, démo | Ahmed (chef d'équipe, référent éthique) | le premier compte libre |
+| Piste | Contenu | Responsable (rôles du README) |
+| --- | --- | --- |
+| **A. Socle** | API FastAPI, base, connexion, données partagées, journal, fichiers, tâches, licences, paiements, passeports | Amine (back-end et sécurité) |
+| **B. IA** | Extraction audio et images, transcription, analyse Gemini, LLM 2, contrôle de l'échantillon, Sawti-Bench | Youssef (parole), Koussay (langue) |
+| **C. Voix et export** | Génération, ajustement du débit, aperçus, MP4, label IA et QR, clonage (P2) | Ghayth (audio, front) |
+| **D. Autorisations, e-mails, confiance, QA** | E-mails, consentement, dossier familial, centre de confiance, recette, démo | Ahmed (chef d'équipe, référent éthique) |
 
 La piste A est le chemin critique : A1 (squelette d'API), A2 (connexion) et A3 (données)
 doivent être fusionnées avant vendredi 9 h. Les pistes B et C écrivent leurs modules
-serveur (`web/server/ai/*`, `web/src/media/*`) en parallèle dès jeudi soir, testés seuls.
+serveur (`web/backend/sawti_api/ai/*`, `web/src/media/*`) en parallèle dès jeudi soir, testés seuls.
 
 ## 5. Planning (heure de Tunis)
 
@@ -118,14 +117,6 @@ ce qu'il démontre (le parcours complet fonctionne), pas par la gratuité des se
 Utiliser des modèles du marché est normal ; il suffit de dire lesquels, ce que font déjà
 le tableau « Place de l'IA » du README et les étiquettes Réel / Simulé de l'interface.
 Vérifier seulement que le règlement du hackathon n'interdit pas les API externes.
-
-**« On laisse un PC allumé avec Claude Pro qui répond au site ? »** Non. Un abonnement
-Claude Pro n'inclut pas d'accès API, et les conditions d'utilisation grand public
-d'Anthropic n'autorisent l'accès automatisé qu'avec une clé API. Ce serait aussi fragile :
-les limites d'usage de Pro se réinitialisent par fenêtres de quelques heures et couperaient
-la démo. Les comptes Pro sont parfaits pour **construire** : trois sessions Claude Code en
-parallèle, une par piste. Laisser une session travailler la nuit est possible, à condition
-de relire et de tester chaque PR le matin.
 
 **« Claude peut-il traduire la derja ? »** Oui, Claude lit bien la derja (graphie arabe et
 arabizi). Mais l'API de Claude ne prend ni audio ni vidéo : elle intervient donc en
@@ -156,8 +147,9 @@ la preuve sur nos extraits : test express B0.
    `src/state/remote/*.ts` ; `store.ts` ne reçoit qu'une ligne d'aiguillage par action.
 6. **Dire ce qui est réel.** Une étiquette `Simulé` ne passe à `Réel` que si le chemin réel
    s'est exécuté, avec le nom du modèle (ex. « Transcription : gemini-3.8-flash »).
-7. **Imports relatifs côté serveur avec l'extension `.js`** (`../src/core/rules.js`) :
-   Node ESM sur Vercel l'exige. C'est ce qui a fait planter `api/tts.ts` le 19 novembre.
+7. **Le cœur partagé existe en deux langues** : `web/src/core/*.ts` (navigateur) et
+   `web/backend/sawti_api/core/*.py` (serveur). Toute modification de l'un se reporte dans l'autre ;
+   le JSON canonique, les empreintes et les signatures doivent rester identiques octet pour octet.
 
 ## 8. Démonstration au jury (8 minutes) et recette
 
@@ -184,17 +176,3 @@ l'équipe, les deux comptes de démonstration.
    journal d'audit, falsification simulée détectée.
 
 La recette complète (tous les écrans, mobile compris) est dans [TACHES.md](TACHES.md), tâche D5.
-
-## 9. Lancer une session Claude Code sur une piste
-
-Depuis un autre compte, cloner le dépôt puis coller ce message (remplacer la lettre) :
-
-```text
-Tu travailles sur le dépôt Sawti 360. Lis d'abord docs/backend/README.md, ARCHITECTURE.md,
-API.md, IA.md, SETUP.md et TACHES.md, puis web/REDESIGN.md et web/PRODUCT.md.
-Tu construis la piste A du back-end, sur la branche back/a-socle.
-Prends les tâches de la piste A dans l'ordre de TACHES.md. Ne modifie que les fichiers listés
-pour ta piste. Respecte les contrats d'API.md et les règles du § 7 de README.md.
-Après chaque tâche : cd web && npm run typecheck && npm test, puis un commit clair.
-Si une information manque (clé, choix produit), arrête-toi et pose la question.
-```

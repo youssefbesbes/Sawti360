@@ -34,7 +34,7 @@ Pourquoi ce partage :
   attrape des erreurs que le premier ne voit pas. Claude lit bien la derja (graphie arabe et
   arabizi) mais son API ne prend ni audio ni vidéo : il est à sa place en relecture et pour
   lire des documents.
-- **Le code décide, l'IA propose** : sorties en JSON validées par zod, règles déterministes
+- **Le code décide, l'IA propose** : sorties en JSON validées par pydantic, règles déterministes
   après chaque proposition sensible (dossier familial, § 4.4 ; échantillon de voix, § 6).
 
 Variables (valeurs par défaut) :
@@ -103,7 +103,7 @@ Entrées envoyées par le navigateur (ARCHITECTURE.md § 4.2) : audio Ogg/Opus m
    repli texte seul, qui n'entend pas les voix, et sortait à un seul intervenant.
    **Passe de traduction (20 nov.)** : Claude si `ANTHROPIC_API_KEY` est posée (payant), sinon
    Gemini dans un second appel en texte seul (gratuit) ; sautée si l'analyse a déjà pris plus de
-   150 s. Elle récrit la traduction à partir de la derja de Gemini (`server/ai/translate.ts`), réplique par
+   150 s. Elle récrit la traduction à partir de la derja de Gemini (`backend/sawti_api/ai/translate.py`), réplique par
    réplique, avec qui parle, l'émotion et un budget de caractères (14 par seconde à l'écran,
    + 0,2 s). Gemini garde l'écoute (derja, intervenants, émotions). Échec de Claude : la
    traduction de Gemini reste, avec une note. Un intervalle sans parole (Whisper en invente parfois)
@@ -129,8 +129,8 @@ Changements de types à faire (B4, B5, D3) : `Review.simulated`, `FamilyCheck.si
 
 ## 4. Prompts et schémas de sortie
 
-Les prompts sont en français ; ils vivent dans `web/server/ai/prompts.ts`, les schémas dans
-`web/server/ai/schemas.ts`. Préférer `.nullable()` à `.optional()` : mieux accepté par les
+Les prompts sont en français ; ils vivent dans `web/backend/sawti_api/ai/prompts.py`, les schémas dans
+`web/backend/sawti_api/ai/schemas.py`. Dans les schémas, préférer un champ nullable (`["string","null"]`) à un champ facultatif : mieux accepté par les
 sorties structurées des trois fournisseurs.
 
 ### 4.1 Amorce de transcription (Whisper, paramètre `prompt`)
@@ -272,7 +272,7 @@ export const DossierOut = z.object({
 });
 ```
 
-**Règles déterministes appliquées ensuite par le code** (`server/ai/dossier.ts`), dans l'ordre :
+**Règles déterministes appliquées ensuite par le code** (`backend/sawti_api/ai/dossier.py`), dans l'ordre :
 
 | Condition | Résultat |
 | --- | --- |
@@ -380,7 +380,7 @@ Injecté dans les prompts § 4.2 et § 4.3. **À relire par un locuteur natif de
 ## 7. Voix françaises (ElevenLabs)
 
 - Synthèse : la logique d'`api/tts.ts` (moteur de règles, filtre, appel ElevenLabs) devient
-  `server/ai/elevenlabs.ts` ; elle reçoit les licences de la base au lieu du registre en dur.
+  `backend/sawti_api/ai/elevenlabs.py` ; elle reçoit les licences de la base au lieu du registre en dur.
 - Modèle `eleven_multilingual_v2` ; voix du catalogue (`src/core/catalog.ts`) pour les voix IA
   de Sawti ; `voice_profiles.eleven_voice_id` pour une voix de titulaire.
 - **Durée** : appeler la variante « avec horodatages » de la synthèse ; la fin du dernier
@@ -428,6 +428,10 @@ Objectif : remplacer « à mesurer » par une mesure honnête, même défavorabl
    du centre de confiance le lit, avec la date et l'effectif ; sans ce fichier, il affiche « à mesurer ».
 
 ## 9. Code de référence
+
+> Exemples d'origine en TypeScript, conservés pour l'historique. L'implémentation en service est
+> le port Python dans `web/backend/sawti_api/ai/` (`groq.py`, `gemini.py`, `claude.py`), mêmes
+> paramètres, mêmes schémas JSON, validation par pydantic.
 
 ```ts
 // Groq : découpage temporel (server/ai/groq.ts) ; on garde start/end, le texte n'est qu'un indice
@@ -523,7 +527,6 @@ const reviews = ReviewOut.parse(JSON.parse(chat.choices[0].message.content ?? "{
 - Quotas gratuits de Gemini (relevés tiers, oct. 2026) : [imisofts](https://imisofts.com/blog/gemini-api-free-tier-limits/), [usagebox](https://usagebox.com/articles/gemini-3-8-flash-pricing-free-tier-2026) ; usage des données : [Google, journalisation](https://ai.google.dev/gemini-api/docs/logs-policy)
 - Groq : [limites](https://console.groq.com/docs/rate-limits), [relevé tiers](https://www.developersdigest.tech/rate-limits/groq), [vos données](https://console.groq.com/docs/your-data)
 - ElevenLabs, offre gratuite (tiers) : [costbench](https://www.costbench.com/software/ai-voice-tools/elevenlabs/free-plan/), [dupple](https://dupple.com/learn/is-elevenlabs-free)
-- Claude Pro et API facturées séparément : [aide Anthropic](https://support.claude.com/en/articles/9876003-i-have-a-paid-claude-ai-plan-pro-max-team-or-enterprise-plans-why-do-i-have-to-pay-separately-to-use-the-claude-api-and-console)
 - Synchronisation labiale open source : [licences (2026)](https://www.creativeainews.com/articles/open-source-lip-sync-licenses-commercial-use-2026/), [LatentSync](https://github.com/bytedance/LatentSync) ; voix clonées open source : [Chatterbox](https://www.resemble.ai/chatterbox/)
 - Voix tunisiennes d'Azure (ar-TN, sens français → derja) : [langues prises en charge](https://learn.microsoft.com/en-my/AZURE/ai-services/speech-service/language-support), [tarifs](https://azure.microsoft.com/pricing/details/speech/)
 - Limites Vercel : [fonctions](https://vercel.com/docs/functions/limitations), [plan Hobby](https://vercel.com/docs/plans/hobby) ; Supabase gratuit (tiers) : [automationatlas](https://automationatlas.io/answers/supabase-free-tier-limits-2026/)

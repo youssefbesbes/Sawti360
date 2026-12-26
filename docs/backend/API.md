@@ -18,7 +18,7 @@ puis le code, dans la même PR.
 
 | HTTP | `error` | Quand |
 | --- | --- | --- |
-| 400 | `REQUETE_INVALIDE` | corps refusé par zod |
+| 400 | `REQUETE_INVALIDE` | corps refusé par la validation pydantic |
 | 401 | `NON_CONNECTE` | jeton absent ou invalide |
 | 403 | `INTERDIT` | le projet n'appartient pas au compte |
 | 403 | `{ decision }` | refus du moteur de règles (même forme qu'`api/tts.ts`) |

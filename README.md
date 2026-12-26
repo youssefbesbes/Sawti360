@@ -8,6 +8,8 @@ Sawti 360 double une œuvre de la derja vers le français : un film, mais aussi 
 
 Hackathon IA Éthique 360, 5e édition (Junior Entreprise INSAT et OIF).
 
+**Prototype en ligne :** [sawti360.vercel.app](https://sawti360.vercel.app/) · **Pile :** React 19 + Vite, API FastAPI (Python) sur Vercel, Supabase (Auth, Postgres, Storage) · [Lancer le projet](#démarrage-rapide)
+
 **Ce qui est nouveau :** les outils de doublage par IA produisent une voix. Sawti 360 produit une voix et la preuve qu'elle est légitime, mesurée et traçable.
 
 ## Sommaire
@@ -18,6 +20,12 @@ Hackathon IA Éthique 360, 5e édition (Junior Entreprise INSAT et OIF).
 - [État d'avancement](#état-davancement)
 - [Le Passeport 360° du film](#le-passeport-360-du-film)
 - [Place de l&#39;IA : construit ou réutilisé](#place-de-lia--construit-ou-réutilisé)
+- [Architecture technique](#architecture-technique)
+  - [Pile technique](#pile-technique)
+  - [Organisation du dépôt](#organisation-du-dépôt)
+  - [Démarrage rapide](#démarrage-rapide)
+  - [Tests](#tests)
+  - [Déploiement](#déploiement)
 - [Démarche éthique à 360°](#démarche-éthique-à-360)
 - [En cohérence avec la Francophonie](#en-cohérence-avec-la-francophonie)
 - [Modèle économique](#modèle-économique)
@@ -179,6 +187,123 @@ La confiance au centre du modèle : l'offre, les parties prenantes, l'argent et 
 | Panneau énergie                 | CodeCarbon réutilisé                                                     | kWh et gCO₂ par minute de film                    |
 
 La licence de chaque modèle et de chaque jeu de données est vérifiée avant utilisation. L'IA est au cœur de la solution, mais l'humain garde la décision à chaque étape.
+
+## Architecture technique
+
+```text
+Navigateur : React 19 + Vite (web/src)
+ ├─ supabase-js ...... connexion (Supabase Auth), envoi direct des fichiers par URL signée
+ └─ fetch /api/* ..... données et IA
+        │
+        ▼
+Vercel : une fonction Python, FastAPI (web/api/index.py → web/backend/sawti_api)
+ ├─ Supabase ......... Postgres (projets, licences, jetons, journal, passeports), Storage, Auth
+ ├─ Groq, Gemini ..... découpage de la parole, analyse multimodale, traduction
+ ├─ Claude ........... relecture de la traduction (LLM 2)
+ └─ ElevenLabs ....... voix, après vérification de la licence par le moteur de règles
+```
+
+Le cœur de confiance (règles, signatures Ed25519, journal à chaîne de hachage, fidélité) existe en
+TypeScript pour le navigateur et en Python pour le serveur, avec des résultats identiques octet pour
+octet : un passeport signé par l'API se vérifie dans le navigateur. Les tâches longues (analyse,
+génération) avancent étape par étape dans la table `jobs`, que l'interface interroge.
+
+### Pile technique
+
+| Couche | Technologie | Dossier |
+| --- | --- | --- |
+| Interface | React 19, Vite, TypeScript ; `mediabunny` extrait l'audio et les images et fabrique le MP4 doublé dans le navigateur | `web/src/` |
+| API | **FastAPI** (Python 3.12+), pydantic v2, asyncpg, httpx | `web/backend/sawti_api/` |
+| Point d'entrée Vercel | une seule fonction Python pour toutes les routes `/api/*` (300 s max) | `web/api/index.py` |
+| Connexion | Supabase Auth : jetons vérifiés par JWKS (ES256), ou par `/auth/v1/user` pour l'ancien HS256 | `web/backend/sawti_api/supabase.py` |
+| Base et fichiers | Supabase Postgres (schéma prêt à coller) et Storage privé (URL signées) | `docs/backend/schema.sql` |
+| Cœur de confiance | règles, signatures Ed25519, journal à chaîne de hachage, fidélité : TypeScript et Python, identiques octet pour octet | `web/src/core/`, `web/backend/sawti_api/core/` |
+| IA | Groq (Whisper, LLM de repli), Gemini (analyse multimodale, traduction LLM 1), Claude (relecture LLM 2), ElevenLabs (voix) | `web/backend/sawti_api/ai/` |
+| Tâches longues | table `jobs` ; sur Vercel, une seconde invocation signée (HMAC) poursuit le travail | `web/backend/sawti_api/jobs.py` |
+| Tests | pytest (API), Vitest (cœur et interface) | `web/backend/tests/`, `web/src/**/*.test.ts` |
+
+Chaque fournisseur d'IA a un repli : si une clé manque ou qu'un service refuse, la chaîne passe
+au suivant puis à des règles déterministes, et l'interface affiche ce qui a réellement tourné.
+Les clés ne quittent jamais le serveur, et la route de synthèse refait toute la vérification
+(licence, usage, langue, validation humaine) avant d'appeler le moteur de voix.
+
+### Organisation du dépôt
+
+```text
+Sawti360/
+├─ web/                     prototype en ligne (interface + API)
+│  ├─ src/                  React : pages, cœur partagé (core/), appels à l'API (state/remote/)
+│  ├─ api/index.py          entrée Vercel → FastAPI
+│  ├─ backend/sawti_api/    API : main.py, routes/ (20 routeurs), ai/, core/, jobs.py, auth.py
+│  ├─ backend/tests/        tests de l'API (pytest)
+│  ├─ scripts/              seed, clés de signature, lancement local de l'API
+│  ├─ requirements.txt      dépendances Python installées par Vercel
+│  └─ vercel.json           fonction Python et réécriture /api/*
+├─ docs/                    éthique, fiche de données, maquettes, captures
+│  └─ backend/              architecture, contrat d'API, IA, installation, schéma SQL, migrations
+├─ sawti/, app/, tests/     première version (V1) en Python et Streamlit : voir docs/PROJECT_GUIDE.md
+├─ data/, results/          liste de blocage, résultats des tests d'attaque
+└─ design/                  maquettes HTML et leur générateur
+```
+
+### Démarrage rapide
+
+Lancer en local (Node 20+, Python 3.12+) :
+
+```bash
+cd web
+cp .env.example .env.local && npm install
+python -m venv backend/.venv && backend/.venv/Scripts/pip install -r backend/requirements-dev.txt
+npm run dev:api        # terminal 1 : API sur http://127.0.0.1:8000
+npm run dev            # terminal 2 : interface sur http://localhost:5173
+```
+
+Sous macOS ou Linux, remplacer `backend/.venv/Scripts/pip` par `backend/.venv/bin/pip`.
+La documentation interactive de l'API est servie en local sur `http://127.0.0.1:8000/api/docs` (pas en production).
+
+Pour voir l'interface sans rien configurer : `npm run dev:demo` (données fictives ; règles,
+signatures, journal et fidélité restent réels dans le navigateur).
+
+| Commande (dans `web/`) | Rôle |
+| --- | --- |
+| `npm run dev` | interface Vite, `/api` relayé vers l'API locale |
+| `npm run dev:api` | API FastAPI avec rechargement automatique |
+| `npm run dev:api:demo` | API avec audio de test silencieux, sans crédits ElevenLabs |
+| `npm run dev:demo` | interface seule, sans back-end |
+| `npm run seed` | comptes et projets de démonstration dans Supabase |
+| `npm run keys` | nouvelle paire de clés de signature des passeports |
+| `npm run build` | vérification des types puis build de production |
+
+Les variables d'environnement sont listées dans [web/.env.example](web/.env.example) et
+expliquées dans [SETUP.md § 5](docs/backend/SETUP.md).
+
+### Tests
+
+```bash
+cd web
+npm test               # cœur partagé et interface (Vitest)
+npm run test:api       # API (pytest)
+npm run typecheck
+```
+
+L'API compte 165 tests. 81 tournent partout (règles, chaînes d'IA avec fournisseurs simulés,
+connexion Supabase simulée au niveau HTTP) ; les 84 autres couvrent toutes les routes sur une
+base Postgres jetable (`TEST_DATABASE_URL`, voir [SETUP.md § 7](docs/backend/SETUP.md)). Un test
+vérifie que le Passeport 360° signé par l'API est identique, octet pour octet, à celui du code
+du navigateur.
+
+### Déploiement
+
+Vercel, avec `web` comme dossier racine : l'interface est construite par Vite et
+`api/index.py` est déployé comme fonction Python. Avant le premier déploiement :
+
+1. appliquer `docs/backend/schema.sql` dans Supabase (ou, sur une base existante, la migration
+   `docs/backend/migrations/2026-12-26_jobs_input.sql`) ;
+2. renseigner les variables de `.env.example` dans Vercel (Production et Preview) ;
+3. lancer `npm run seed`, puis vérifier `https://<adresse>/api/health`.
+
+Détails : [web/README.md](web/README.md), [installation et Supabase](docs/backend/SETUP.md),
+[architecture](docs/backend/ARCHITECTURE.md), [contrat d'API](docs/backend/API.md), [IA](docs/backend/IA.md).
 
 ## Démarche éthique à 360°
 
